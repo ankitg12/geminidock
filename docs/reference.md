@@ -47,7 +47,7 @@ bash uninstall.sh [--dry-run] [--all]
 | :---: | :--- | :--- |
 | `0` | 成功 | `result.md` 最后一条非空行为 `DONE`；stdout 末行打印 `result.md` 绝对路径 |
 | `2` | 参数错误 | 缺少 `--dir` / `--brief` 或路径不存在 |
-| `10` | 缺少辅助功能权限 | 在「系统设置 → 隐私与安全性 → 辅助功能」勾选宿主应用与 `gemini-ax-helper`（升级过的应用先 `-` 删再 `+` 加） |
+| `10` | 缺少辅助功能权限 | 在「系统设置 → 隐私与安全性 → 辅助功能」勾选宿主应用与 `gemini-ax-helper`（macOS 27.3+ 支持在「系统与 App 保护覆盖」中仅限定授权给 `Gemini.app`；升级过的应用先 `-` 删再 `+` 加） |
 | `11` | Gemini.app 不可用 | 未安装 `/Applications/Gemini.app` 或无法打开主窗口 |
 | `12` | 会话或任务模式异常 | 无法新建对话或切换任务模式 |
 | `13` | 目录未连或无空闲槽位 | 在 Gemini App 添加父目录并运行 `gemini-app-run prepare-pool --dir <父目录> --count 2` |

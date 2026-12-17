@@ -1358,6 +1358,12 @@ function run(argv) {
         self.assertIn("restoreDesktopAfterFolderMenu", code_only, "ax_helper.swift 需在文件夹菜单建槽后恢复桌面")
         self.assertIn("findSplitGroupPanes", code_only, "ax_helper.swift 需过滤 AXSplitter 定位侧栏与内容容器")
         self.assertIn('"AXSplitter"', code_only, "ax_helper.swift 需显式过滤 AXSplitter")
+        self.assertIn("checkAccessibilityTrustedForGemini", code_only, "ax_helper.swift 需支持 macOS 27.3 按应用授权检测")
+        self.assertIn('"kAXTrustedCheckOptionTargetBundleIdentifier"', code_only, "ax_helper.swift 需用 dlsym 动态查找 27.3 权限键")
+        self.assertIsNone(
+            re.search(r'(?<!")kAXTrustedCheckOptionTargetBundleIdentifier(?!")', code_only),
+            "禁止直接硬引用 kAXTrustedCheckOptionTargetBundleIdentifier，以免低版本 macOS SDK 编译失败",
+        )
 
         # 校验顶层常量旁带 依据: / 实测: / 未验证: 标注
         const_lines = [

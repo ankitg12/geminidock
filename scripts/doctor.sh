@@ -129,6 +129,7 @@ if [[ -x "$HELPER_BIN" ]]; then
     echo "         详情: $(echo "$CHECK_OUT" | head -n 2 | tr '\n' ' ')"
     if [[ "${CHECK_RC}" -eq 10 ]]; then
       echo "         修复：打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 ${HOST_CHAIN:-当前终端/宿主应用} 与 $HELPER_BIN"
+      echo "               macOS 27.3+ 请同时检查「系统与 App 保护覆盖」分组（支持仅限定授权给 Gemini.app）。"
       echo "               若应用曾升级版本且开关已亮，请先「-」删除后重新「+」添加。"
     fi
   fi

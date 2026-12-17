@@ -1,5 +1,6 @@
 import Cocoa
 import ApplicationServices
+import Darwin
 import Foundation
 
 // MARK: - Exit codes
@@ -2153,7 +2154,22 @@ if cmd == "self-test-rename-fixture" {
     ))
 }
 
-let trusted = AXIsProcessTrusted()
+func checkAccessibilityTrustedForGemini() -> Bool {
+    if #available(macOS 27.3, *) {
+        // macOS 27.3 引入按应用授权（系统与 App 保护覆盖 / 辅助功能）；
+        // 仅授权 com.google.GeminiMacOS 时，全局 AXIsProcessTrusted() 会返回 false。
+        // 用 dlsym(RTLD_DEFAULT = -2, ...) 动态解析符号，避免低版本 macOS SDK（如 27.2 或 CI runner）编译失败。
+        if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kAXTrustedCheckOptionTargetBundleIdentifier"),
+           let keyRef = sym.assumingMemoryBound(to: Unmanaged<CFString>?.self).pointee {
+            let key = keyRef.takeUnretainedValue() as String
+            let options = [key: kGeminiBundleID] as CFDictionary
+            return AXIsProcessTrustedWithOptions(options)
+        }
+    }
+    return AXIsProcessTrusted()
+}
+
+let trusted = checkAccessibilityTrustedForGemini()
 
 if cmd == "check" {
     let installed = FileManager.default.fileExists(atPath: kGeminiAppPath)
@@ -2167,7 +2183,7 @@ if cmd == "check" {
         emitAndExit(JSONResult(
             ok: false,
             code: 10,
-            error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，启用当前终端/宿主应用以及 gemini-ax-helper 的权限后重试。",
+            error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，启用当前终端/宿主应用以及 gemini-ax-helper 的权限后重试（macOS 27.3+ 请在「辅助功能」或「系统与 App 保护覆盖」中授权，支持仅限定给 Gemini.app）。",
             trusted: false,
             gemini_running: running,
             gemini_installed: installed,
@@ -2204,7 +2220,7 @@ if !trusted {
     emitAndExit(JSONResult(
         ok: false,
         code: 10,
-        error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，允许当前终端或调用程序控制电脑后重试。",
+        error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，允许当前终端或调用程序控制电脑后重试（macOS 27.3+ 请在「辅助功能」或「系统与 App 保护覆盖」中授权，支持仅限定给 Gemini.app）。",
         trusted: false
     ))
 }
