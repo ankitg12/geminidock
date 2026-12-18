@@ -82,12 +82,23 @@ if [[ "$MACOS_MAJOR" =~ ^[0-9]+$ && "$MACOS_MAJOR" -lt 15 ]]; then
 fi
 echo "✓ 检测到 macOS ${MACOS_VER} (${ARCH_NAME})"
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "错误：未检测到 python3。请安装 Xcode Command Line Tools（xcode-select --install）或 Homebrew Python。" >&2
+resolve_python3() {
+  for p in "/opt/homebrew/bin/python3" "/usr/local/bin/python3" "$(command -v python3 2>/dev/null || true)" "/usr/bin/python3"; do
+    if [[ -n "$p" && -x "$p" ]] && "${p}" --version >/dev/null 2>&1; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PYTHON_BIN="$(resolve_python3 || true)"
+if [[ -z "$PYTHON_BIN" ]]; then
+  echo "错误：未检测到可运行的 python3。请安装 Xcode Command Line Tools（xcode-select --install）或 Homebrew Python。" >&2
   exit 1
 fi
-PY_VER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")' 2>/dev/null || echo 'unknown')"
-echo "✓ 检测到 Python ${PY_VER} ($(command -v python3))"
+PY_VER="$("$PYTHON_BIN" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")' 2>/dev/null || echo 'unknown')"
+echo "✓ 检测到 Python ${PY_VER} (${PYTHON_BIN})"
 
 if [[ ! -d "/Applications/Gemini.app" ]]; then
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -120,22 +131,43 @@ FILES_TO_COPY=(
   "LICENSE"
 )
 
+SCRIPT_REAL="$(cd "$SCRIPT_DIR" && pwd -P)"
+SAME_DIR=0
+if [[ -d "$INSTALL_DIR" ]]; then
+  INSTALL_REAL="$(cd "$INSTALL_DIR" && pwd -P)"
+  if [[ "$SCRIPT_REAL" == "$INSTALL_REAL" ]]; then
+    SAME_DIR=1
+  fi
+fi
+
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[dry-run] 将创建目录: $INSTALL_DIR 和 $BIN_DIR"
-  echo "[dry-run] 将复制核心文件、skills/ 与 scripts/ 到: $INSTALL_DIR"
+  if [[ "$SAME_DIR" -eq 1 ]]; then
+    echo "[dry-run] 检测到在安装目录内原地运行，将跳过文件复制并直接检查权限与编译"
+  else
+    echo "[dry-run] 将复制核心文件、skills/ 与 scripts/ 到: $INSTALL_DIR"
+  fi
 else
   mkdir -p "$INSTALL_DIR" "$BIN_DIR"
-  for f in "${FILES_TO_COPY[@]}"; do
-    if [[ -e "$SCRIPT_DIR/$f" ]]; then
-      cp -f "$SCRIPT_DIR/$f" "$INSTALL_DIR/$f"
-    fi
-  done
-  for d in skills scripts examples docs; do
-    if [[ -d "$SCRIPT_DIR/$d" ]]; then
-      rm -rf "$INSTALL_DIR/$d"
-      cp -R "$SCRIPT_DIR/$d" "$INSTALL_DIR/$d"
-    fi
-  done
+  INSTALL_REAL="$(cd "$INSTALL_DIR" && pwd -P)"
+  if [[ "$SCRIPT_REAL" == "$INSTALL_REAL" ]]; then
+    SAME_DIR=1
+  fi
+  if [[ "$SAME_DIR" -eq 1 ]]; then
+    echo "检测到在安装目录内原地运行，跳过文件复制（保留现有文件与子目录）"
+  else
+    for f in "${FILES_TO_COPY[@]}"; do
+      if [[ -e "$SCRIPT_DIR/$f" ]]; then
+        cp -f "$SCRIPT_DIR/$f" "$INSTALL_DIR/$f"
+      fi
+    done
+    for d in skills scripts examples docs; do
+      if [[ -d "$SCRIPT_DIR/$d" ]]; then
+        rm -rf "$INSTALL_DIR/$d"
+        cp -R "$SCRIPT_DIR/$d" "$INSTALL_DIR/$d"
+      fi
+    done
+  fi
   chmod +x "$INSTALL_DIR/gemini-app-run"
   [[ -f "$INSTALL_DIR/setup-mcp.sh" ]] && chmod +x "$INSTALL_DIR/setup-mcp.sh"
   [[ -f "$INSTALL_DIR/setup-colab.sh" ]] && chmod +x "$INSTALL_DIR/setup-colab.sh"
@@ -154,14 +186,9 @@ if command -v swiftc >/dev/null 2>&1; then
   HAS_SWIFTC=1
 fi
 
-if [[ "$ARCH_NAME" != "arm64" && "$NO_COMPILE" -eq 1 ]]; then
-  echo "警告：非 arm64 架构 ($ARCH_NAME) 不兼容包内预编译二进制，自动忽略 --no-compile。" >&2
-  NO_COMPILE=0
-fi
-
 if [[ "$HAS_SWIFTC" -eq 1 && "$NO_COMPILE" -eq 0 ]]; then
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 检测到 swiftc，将从 ax_helper.swift 为 $ARCH_NAME 干净编译 $INSTALL_DIR/gemini-ax-helper（无隔离标记）"
+    echo "[dry-run] 检测到 swiftc，将从 ax_helper.swift 为 ${ARCH_NAME} 干净编译 $INSTALL_DIR/gemini-ax-helper（无隔离标记）"
   else
     echo "检测到 swiftc，正在为 ${ARCH_NAME} 从源码编译 gemini-ax-helper..."
     TMP_HELPER="$INSTALL_DIR/.gemini-ax-helper.tmp.$$"
@@ -174,30 +201,22 @@ if [[ "$HAS_SWIFTC" -eq 1 && "$NO_COMPILE" -eq 0 ]]; then
     echo "✓ gemini-ax-helper (${ARCH_NAME}) 编译完成（本机干净构建，无 Gatekeeper 拦截）"
   fi
 else
-  if [[ "$ARCH_NAME" != "arm64" ]]; then
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "[dry-run] 警告：Intel Mac ($ARCH_NAME) 必须安装 Xcode Command Line Tools (xcode-select --install) 才能编译 gemini-ax-helper。"
-    else
-      echo "错误：当前为 Intel Mac ($ARCH_NAME)，未检测到 swiftc，无法使用 arm64 预编译二进制。" >&2
-      echo "请先运行：xcode-select --install，安装完成后重新运行 bash install.sh。" >&2
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] 未检测到 swiftc 或指定 --no-compile，将复用预编译的 arm64 gemini-ax-helper"
+  else
+    if [[ ! -f "$SCRIPT_DIR/gemini-ax-helper" ]]; then
+      echo "错误：未检测到 swiftc 且目录中不存在预编译 gemini-ax-helper。请运行 xcode-select --install 后重试。" >&2
       exit 1
     fi
-  else
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "[dry-run] 未检测到 swiftc，将复用包内预编译的 arm64 gemini-ax-helper"
-    else
-      if [[ ! -f "$SCRIPT_DIR/gemini-ax-helper" ]]; then
-        echo "错误：未检测到 swiftc 且目录中不存在预编译 gemini-ax-helper。请运行 xcode-select --install 后重试。" >&2
-        exit 1
-      fi
+    if [[ "$SAME_DIR" -eq 0 ]]; then
       rm -f "$INSTALL_DIR/gemini-ax-helper"
       cp "$SCRIPT_DIR/gemini-ax-helper" "$INSTALL_DIR/gemini-ax-helper"
-      chmod +x "$INSTALL_DIR/gemini-ax-helper"
-      echo "未检测到 swiftc，已复用包内预编译的 gemini-ax-helper (arm64)"
-      if xattr -p com.apple.quarantine "$INSTALL_DIR/gemini-ax-helper" >/dev/null 2>&1; then
-        echo "提示：检测到预编译二进制带有 macOS 下载隔离标记（可能弹出「Apple 无法验证」拦截）。"
-        echo "      推荐安装 Xcode Command Line Tools（xcode-select --install）后重新运行 bash install.sh 本机编译。"
-      fi
+    fi
+    chmod +x "$INSTALL_DIR/gemini-ax-helper"
+    echo "未检测到 swiftc 或已跳过编译，已复用预编译的 gemini-ax-helper (arm64)"
+    if xattr -p com.apple.quarantine "$INSTALL_DIR/gemini-ax-helper" >/dev/null 2>&1; then
+      echo "提示：检测到预编译二进制带有 macOS 下载隔离标记（可能弹出「Apple 无法验证」拦截）。"
+      echo "      推荐安装 Xcode Command Line Tools（xcode-select --install）后重新运行 bash install.sh 本机编译。"
     fi
   fi
 fi
@@ -260,7 +279,7 @@ echo "   bash $INSTALL_DIR/scripts/setup-agent.sh --agent codex"
 echo "   # 或一次性配置全部已检测到的宿主："
 echo "   bash $INSTALL_DIR/scripts/setup-agent.sh --agent all"
 echo ""
-echo "2. 开启 macOS 辅助功能权限（系统设置 → 隐私与安全性 → 辅助功能）："
+echo "2. 开启 macOS 辅助功能权限（系统设置 → 隐私与安全性 → 辅助功能；macOS 27.3+ 亦可在「系统与 App 保护覆盖」中仅限定授权给 Gemini.app）："
 echo "   勾选你的宿主应用（Antigravity / ChatGPT(Codex) / Warp / Terminal / iTerm2 / VS Code / Cursor）"
 echo "   以及 $INSTALL_DIR/gemini-ax-helper"
 echo "   小技巧：若宿主应用曾更新过版本，请先选中点「-」删除再重新添加。"

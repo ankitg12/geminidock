@@ -1366,6 +1366,8 @@ function run(argv) {
         )
         self.assertIn("findRenameSheetOrDialog", code_only, "ax_helper.swift 需支持重命名弹窗查找")
         self.assertIn("dismissRenameDialogIfPresent", code_only, "ax_helper.swift 需在重命名失败时关闭残留弹窗")
+        self.assertIn("func findStopButton(", code_only, "ax_helper.swift 需提供内容区限定版 findStopButton")
+        self.assertIn("func findSendButton(", code_only, "ax_helper.swift 需提供内容区限定版 findSendButton")
 
         # 校验顶层常量旁带 依据: / 实测: / 未验证: 标注
         const_lines = [
@@ -3787,6 +3789,17 @@ function run(argv) {
             self.assertIn("显示器息屏", buf2.getvalue())
         finally:
             mod.run_helper_json = orig
+
+    def test_install_sh_inplace_dry_run_skips_self_copy(self):
+        """在安装目录原地运行 install.sh 时应识别同目录并跳过覆盖/删除子目录。"""
+        install_sh = WORK_DIR / "install.sh"
+        p = subprocess.run(
+            ["bash", str(install_sh), "--prefix", str(WORK_DIR), "--dry-run"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
+        self.assertIn("原地运行", p.stdout)
 
 
 if __name__ == "__main__":

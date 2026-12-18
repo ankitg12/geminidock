@@ -286,6 +286,16 @@ func readAuthorizedConnectedFolders(activeUserAlias: String? = resolveActiveUser
 
     for bms in connectedFolderBookmarkDicts(in: dict, activeUserAlias: activeUserAlias) {
         for (_, data) in bms {
+            // 优先通过 resourceValues 读取书签路径，避免在 macOS 27.3 下每次调用
+            // URL(resolvingBookmarkData:) 消费 Gemini.app 应用沙盒扩展向 stderr 打印 sandbox_extension_consume failed: 22。
+            if let vals = URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: data),
+               let rawPath = vals.path, !rawPath.isEmpty {
+                let p = canonicalPath(rawPath)
+                if isAllowedMountRoot(p) && FileManager.default.fileExists(atPath: p) {
+                    paths.insert(p)
+                    continue
+                }
+            }
             var isStale = false
             if let url = try? URL(
                 resolvingBookmarkData: data,
@@ -295,12 +305,6 @@ func readAuthorizedConnectedFolders(activeUserAlias: String? = resolveActiveUser
             ), !isStale {
                 let p = canonicalPath(url.path)
                 if isAllowedMountRoot(p) {
-                    paths.insert(p)
-                }
-            } else if let vals = URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: data),
-                      let rawPath = vals.path, !rawPath.isEmpty {
-                let p = canonicalPath(rawPath)
-                if isAllowedMountRoot(p) && FileManager.default.fileExists(atPath: p) {
                     paths.insert(p)
                 }
             }
@@ -570,14 +574,37 @@ func dismissStaleDialogs(_ axApp: AXUIElement) {
 }
 
 func findComposerTextArea(_ mw: AXUIElement) -> AXUIElement? {
-    return axFind(mw, maxDepth: 20, pred: { el in
+    let root = findContentContainer(mw) ?? mw
+    let depthLimit = (root === mw) ? 20 : 16
+    let matchPreferred: (AXUIElement) -> Bool = { el in
         guard axString(el, kAXRoleAttribute) == "AXTextArea" else { return false }
         let desc = axString(el, kAXDescriptionAttribute)
         let help = axString(el, kAXHelpAttribute)
         return desc.contains("分配任务") || desc.contains("接下来做什么") || desc.contains("问问") ||
                desc.contains("Assign") || desc.contains("Ask") || desc.lowercased().contains("what's next") ||
                help.contains("Gemini") || !desc.isEmpty
-    }) ?? axFind(mw, maxDepth: 20, pred: { axString($0, kAXRoleAttribute) == "AXTextArea" })
+    }
+    if let hit = axFind(root, maxDepth: depthLimit, pred: matchPreferred)
+        ?? axFind(root, maxDepth: depthLimit, pred: { axString($0, kAXRoleAttribute) == "AXTextArea" }) {
+        return hit
+    }
+    if root !== mw {
+        return axFind(mw, maxDepth: 20, pred: matchPreferred)
+            ?? axFind(mw, maxDepth: 20, pred: { axString($0, kAXRoleAttribute) == "AXTextArea" })
+    }
+    return nil
+}
+
+func findStopButton(_ mw: AXUIElement) -> AXUIElement? {
+    let root = findContentContainer(mw) ?? mw
+    let depthLimit = (root === mw) ? 18 : 14
+    return axFind(root, maxDepth: depthLimit, pred: { axString($0, "AXIdentifier") == "stop_button" })
+}
+
+func findSendButton(_ mw: AXUIElement) -> AXUIElement? {
+    let root = findContentContainer(mw) ?? mw
+    let depthLimit = (root === mw) ? 18 : 14
+    return axFind(root, maxDepth: depthLimit, pred: { axString($0, "AXIdentifier") == "send_button" })
 }
 
 func findFolderButton(_ mw: AXUIElement) -> AXUIElement? {
@@ -833,7 +860,7 @@ func conversationBodyHasMountPath(_ mw: AXUIElement, mountCanonical: String) -> 
 
 func isConversationIdleAndReady(_ mw: AXUIElement) -> Bool {
     // 若正在生成（存在 stop_button），绝不复用，防止串话
-    if axFind(mw, maxDepth: 18, pred: { axString($0, "AXIdentifier") == "stop_button" }) != nil {
+    if findStopButton(mw) != nil {
         return false
     }
     if findBackupLimitContinueButton(mw) != nil {
@@ -1241,19 +1268,28 @@ func startNewTask(_ axApp: AXUIElement, _ mw: AXUIElement) -> Bool {
 // MARK: - Model Selector Helpers (Zero-Popup via AXMenuBar Next Model)
 
 func findModelSelectorButton(_ window: AXUIElement) -> AXUIElement? {
-    if let exact = axFind(window, maxDepth: 18, pred: { el in
+    let root = findContentContainer(window) ?? window
+    let depthLimit = (root === window) ? 18 : 14
+    let matchById: (AXUIElement) -> Bool = { el in
         axString(el, "AXIdentifier") == "tab_stop_model_selector"
-    }) {
-        return exact
     }
-    return axFind(window, maxDepth: 18, pred: { el in
+    let matchByLabel: (AXUIElement) -> Bool = { el in
         let role = axString(el, kAXRoleAttribute)
         guard role == "AXButton" || role == "AXPopUpButton" || role == "AXMenuButton" else { return false }
         let desc = axString(el, kAXDescriptionAttribute).lowercased()
         let help = axString(el, kAXHelpAttribute).lowercased()
         return desc.contains("选择模型") || desc.contains("select model") ||
             help.contains("下一个模型") || help.contains("next model")
-    })
+    }
+    if let hit = axFind(root, maxDepth: depthLimit, pred: matchById)
+        ?? axFind(root, maxDepth: depthLimit, pred: matchByLabel) {
+        return hit
+    }
+    if root !== window {
+        return axFind(window, maxDepth: 18, pred: matchById)
+            ?? axFind(window, maxDepth: 18, pred: matchByLabel)
+    }
+    return nil
 }
 
 func parseModelNameFromSelector(_ btn: AXUIElement) -> String {
@@ -1808,7 +1844,7 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
 
     let hasSend = waitUntil(timeoutSec: kSendEnableTimeoutSec, intervalMs: 60) {
         guard let w = getMainWindow(axApp),
-              let sb = axFind(w, maxDepth: 18, pred: { axString($0, "AXIdentifier") == "send_button" }) else {
+              let sb = findSendButton(w) else {
             return false
         }
         return axBool(sb, kAXEnabledAttribute) ?? false
@@ -1816,14 +1852,14 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
 
     guard hasSend,
           let w = getMainWindow(axApp),
-          let sendBtn = axFind(w, maxDepth: 18, pred: { axString($0, "AXIdentifier") == "send_button" }) else {
+          let sendBtn = findSendButton(w) else {
         return (false, false, "未找到可用的发送按钮(send_button)")
     }
 
     func verifySubmitted(timeout: Double) -> Bool {
         return waitUntil(timeoutSec: timeout, intervalMs: 100) {
             guard let w2 = getMainWindow(axApp) else { return false }
-            if axFind(w2, maxDepth: 18, pred: { axString($0, "AXIdentifier") == "stop_button" }) != nil {
+            if findStopButton(w2) != nil {
                 return true
             }
             if let ta2 = findComposerTextArea(w2) {
@@ -3102,7 +3138,7 @@ if cmd == "continue-conv" {
     }
 
     // 切入本件会话后二次核对正文 stop_button，防止侧边栏文案滞后导致向仍在跑的会话发续跑
-    if axFind(wCheck, maxDepth: 18, pred: { axString($0, "AXIdentifier") == "stop_button" }) != nil {
+    if findStopButton(wCheck) != nil {
         finishContinue(JSONResult(
             ok: true,
             code: 0,
@@ -3299,9 +3335,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
     guard let mw = getMainWindow(axApp) else {
         finishStop(JSONResult(ok: false, code: 11, error: "切换会话后主窗口句柄失效", conv_id: convId, conv_found: true, stopped: false))
     }
-    // 依据: stop_button 深度上限 18，与 conv-status / continue-conv 现有扫描深度一致。
-    let stopDepth = 18
-    let stopBtn = axFind(mw, maxDepth: stopDepth, pred: { axString($0, "AXIdentifier") == "stop_button" })
+    let stopBtn = findStopButton(mw)
     let descBefore = axString(btnNow, kAXDescriptionAttribute)
     if stopBtn == nil && !isSidebarItemBusy(descBefore) {
         finishStop(JSONResult(
@@ -3335,7 +3369,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
     // 依据: 每 200ms 轮询一次 stop_button 与侧边栏忙态，确认会话真正停下。
     let stoppedOk = waitUntil(timeoutSec: waitSec, intervalMs: 200) {
         guard let wNow = getMainWindow(axApp) else { return false }
-        let hasStopNow = axFind(wNow, maxDepth: stopDepth, pred: { axString($0, "AXIdentifier") == "stop_button" }) != nil
+        let hasStopNow = findStopButton(wNow) != nil
         let descNow = axString(btnNow, kAXDescriptionAttribute)
         return !hasStopNow && !isSidebarItemBusy(descNow)
     }

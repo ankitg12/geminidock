@@ -57,11 +57,21 @@ rm -rf "$INSTALL_DIR"
 echo "✓ 已删除主程序与软链"
 
 if [[ "$REMOVE_ALL" -eq 1 ]]; then
+  resolve_python3() {
+    for p in "/opt/homebrew/bin/python3" "/usr/local/bin/python3" "$(command -v python3 2>/dev/null || true)" "/usr/bin/python3"; do
+      if [[ -n "$p" && -x "$p" ]] && "${p}" --version >/dev/null 2>&1; then
+        echo "$p"
+        return 0
+      fi
+    done
+    return 1
+  }
+  PYTHON_BIN="$(resolve_python3 || true)"
   rm -rf "$HOME/.agents/skills/gemini-app" "$HOME/.codex/skills/gemini-app" "$HOME/.claude/skills/gemini-app" \
          "$HOME/.agents/skills/colab-gpu" "$HOME/.codex/skills/colab-gpu" "$HOME/.claude/skills/colab-gpu"
   for jf in "$HOME/.gemini/config/mcp_config.json" "$HOME/.cursor/mcp.json"; do
-    if [[ -f "$jf" ]]; then
-      python3 - "$jf" <<'PY'
+    if [[ -f "$jf" && -n "$PYTHON_BIN" ]]; then
+      "$PYTHON_BIN" - "$jf" <<'PY'
 import json, sys
 from pathlib import Path
 p = Path(sys.argv[1])
@@ -79,8 +89,8 @@ if changed:
 PY
     fi
   done
-  if [[ -f "$HOME/.codex/config.toml" ]]; then
-    python3 - "$HOME/.codex/config.toml" <<'PY'
+  if [[ -f "$HOME/.codex/config.toml" && -n "$PYTHON_BIN" ]]; then
+    "$PYTHON_BIN" - "$HOME/.codex/config.toml" <<'PY'
 import re, sys
 from pathlib import Path
 p = Path(sys.argv[1])

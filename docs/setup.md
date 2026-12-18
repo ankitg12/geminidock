@@ -68,6 +68,10 @@ open -R ~/.local/share/geminidock/gemini-ax-helper
 | **VS Code** 集成终端 | `/Applications/Visual Studio Code.app` |
 | **Cursor**（MCP 或集成终端） | `/Applications/Cursor.app` |
 
+### macOS 27.3+ 按应用授权说明
+
+macOS 27.3 将旧版全局辅助功能拆分出按应用粒度的 **「系统与 App 保护覆盖」**。`gemini-ax-helper` 在 macOS 27.3+ 下会自动校验针对 `com.google.GeminiMacOS`（`Gemini.app`）的定向授权，因此你可以仅将权限限定给 `Gemini.app`，无需开启全局控制。若仍报退出码 `10`，请在 **系统设置 → 隐私与安全性** 同时检查「辅助功能」与「系统与 App 保护覆盖」两个分组。
+
 ### 高发踩坑：宿主应用升级后「开关亮着但仍报退出码 10」
 
 如果 `Antigravity.app` 或 `ChatGPT.app` 之前已在「辅助功能」里勾选过，但应用自动升级后代码签名变了，macOS `tccd` 仍会返回 `authValue=0`（退出码 `10`），哪怕界面上开关看起来是蓝色的。

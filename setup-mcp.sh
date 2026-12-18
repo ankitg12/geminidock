@@ -50,6 +50,22 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
+resolve_python3() {
+  for p in "/opt/homebrew/bin/python3" "/usr/local/bin/python3" "$(command -v python3 2>/dev/null || true)" "/usr/bin/python3"; do
+    if [[ -n "$p" && -x "$p" ]] && "${p}" --version >/dev/null 2>&1; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PYTHON_BIN="$(resolve_python3 || true)"
+if [[ -z "$PYTHON_BIN" ]]; then
+  echo "错误：未检测到可运行的 python3" >&2
+  exit 1
+fi
+
 if [[ "$UNINSTALL" -eq 1 ]]; then
   echo "=== 卸载 desktop-commander MCP 网关 ==="
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -62,7 +78,7 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   rm -f "$PLIST_PATH"
   rm -rf "$MCP_DIR"
   if [[ -f "$MCP_CONFIG" ]]; then
-    python3 - "$MCP_CONFIG" <<'PY'
+    "$PYTHON_BIN" - "$MCP_CONFIG" <<'PY'
 import json, sys
 from pathlib import Path
 p = Path(sys.argv[1])
@@ -141,7 +157,7 @@ echo "正在安装 supergateway 与 @wonderwhy-er/desktop-commander..."
 "$NPM_BIN" --prefix "$MCP_DIR" install --no-audit --no-fund supergateway @wonderwhy-er/desktop-commander
 
 if [[ ! -f "$MCP_DIR/apikey" ]]; then
-  python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$MCP_DIR/apikey"
+  "$PYTHON_BIN" -c 'import secrets; print(secrets.token_urlsafe(32))' > "$MCP_DIR/apikey"
   chmod 600 "$MCP_DIR/apikey"
 fi
 API_KEY="$(tr -d '\r\n' < "$MCP_DIR/apikey")"
@@ -285,7 +301,7 @@ EOF
 launchctl bootout "gui/$(id -u)/$PLIST_LABEL" 2>/dev/null || launchctl unload "$PLIST_PATH" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST_PATH" 2>/dev/null || launchctl load -w "$PLIST_PATH"
 
-python3 - "$MCP_CONFIG" "$PORT" "$API_KEY" <<'PY'
+"$PYTHON_BIN" - "$MCP_CONFIG" "$PORT" "$API_KEY" <<'PY'
 import json
 import shutil
 import sys
@@ -320,7 +336,7 @@ cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encod
 PY
 
 # 实时健康检查（最多等待 8 秒）
-python3 - "$PORT" "$API_KEY" <<'PY'
+"$PYTHON_BIN" - "$PORT" "$API_KEY" <<'PY'
 import json, sys, time, urllib.request
 port, key = sys.argv[1], sys.argv[2]
 url = f"http://127.0.0.1:{port}/mcp"

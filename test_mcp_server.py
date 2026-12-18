@@ -280,6 +280,77 @@ class McpServerTests(unittest.TestCase):
                 if s:
                     s.close()
 
+    def test_status_marks_dead_pid_as_exited(self) -> None:
+        # 使用已退出子进程 PID 模拟后台轮询进程异常中止
+        dead_proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead_proc.wait(timeout=5)
+        task_path = self.state_dir / "tasks" / f"T-dead-{dead_proc.pid}.json"
+        task_path.write_text(
+            json.dumps(
+                {
+                    "task_id": "T-dead",
+                    "pid": dead_proc.pid,
+                    "status": "running",
+                    "conv_id": "conv.dead.1",
+                    "dir": str(self.tmp),
+                }
+            ),
+            encoding="utf-8",
+        )
+        res = mcp_server._run_status(task_id="T-dead")
+        self.assertFalse(res.get("isError"), res)
+        data = json.loads(res["content"][0]["text"])
+        self.assertEqual(data["status"], "exited")
+        self.assertIn("异常退出", data["error"])
+
+    def test_null_optional_params_and_missing_required_params(self) -> None:
+        # 可选参数显式传 null 时应回退默认值而非抛 TypeError；status(task_id=null) 应走全量状态而非搜 "None"
+        resp_ok = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "tools/call",
+                "params": {
+                    "name": "dispatch",
+                    "arguments": {
+                        "dir": str(self.tmp),
+                        "brief_text": "FAST_TASK",
+                        "timeout": None,
+                        "timeout_min": None,
+                        "wait_seconds": None,
+                        "model": None,
+                    },
+                },
+            }
+        )
+        self.assertIn("result", resp_ok, resp_ok)
+        self.assertFalse(resp_ok["result"].get("isError"), resp_ok)
+        data = json.loads(resp_ok["result"]["content"][0]["text"])
+        self.assertEqual(data["status"], "done")
+        self.assertIn("timeout=15.0", data["result"])
+
+        st_null = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {"name": "status", "arguments": {"task_id": None}},
+            }
+        )
+        self.assertFalse(st_null["result"].get("isError"), st_null)
+        self.assertIn("mock status ok", st_null["result"]["content"][0]["text"])
+
+        # 缺失必填参数应返回 JSON-RPC -32602 Invalid params，而不是 -32603 KeyError
+        bad_req = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 23,
+                "method": "tools/call",
+                "params": {"name": "dispatch", "arguments": {"dir": str(self.tmp)}},
+            }
+        )
+        self.assertEqual(bad_req["error"]["code"], -32602, bad_req)
+
 
 if __name__ == "__main__":
     unittest.main()

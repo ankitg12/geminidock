@@ -214,11 +214,44 @@ def _read_text_safe(path_str: str) -> str:
     return ""
 
 
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 def _resolve_timeout_minutes(args: dict) -> float:
     raw = args.get("timeout_min")
-    if raw is None:
-        raw = args.get("timeout", 15)
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        raw = args.get("timeout")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return 15.0
+    val = float(raw)
+    if val <= 0:
+        raise ValueError("timeout/timeout_min 必须大于 0")
+    return val
+
+
+def _resolve_wait_seconds(args: dict) -> float:
+    raw = args.get("wait_seconds")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return DEFAULT_WAIT_SECONDS
     return float(raw)
+
+
+def _require_str_arg(args: dict, key: str) -> str:
+    val = args.get(key)
+    if not isinstance(val, str) or not val.strip():
+        raise ValueError(f"缺少必填字符串参数: {key}")
+    return val
 
 
 def _build_running_payload(pid: int, task_meta: dict, conv_id: str, log_path: Path, reason: str) -> dict:
@@ -377,16 +410,33 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
         meta = _find_task_by_id(tid)
         if not meta:
             return {"isError": True, "content": [{"type": "text", "text": f"未找到任务记录：{tid}"}]}
+        status_val = str(meta.get("status") or meta.get("app_state") or "unknown")
+        error_val = str(meta.get("error") or "")
+        pid_raw = meta.get("pid")
+        try:
+            pid_int = int(pid_raw) if pid_raw is not None else 0
+        except (TypeError, ValueError):
+            pid_int = 0
+        if status_val in ("queued", "dispatching", "running") and pid_int > 0 and not _pid_alive(pid_int):
+            # 进程可能刚好写完终态后退出：复读一次，避免把刚完成的任务误报为 exited
+            refreshed = _find_task_by_id(tid)
+            if refreshed:
+                meta = refreshed
+                status_val = str(meta.get("status") or meta.get("app_state") or "unknown")
+                error_val = str(meta.get("error") or "")
+            if status_val in ("queued", "dispatching", "running"):
+                status_val = "exited"
+                error_val = error_val or "轮询进程已异常退出"
         result_path = str(meta.get("result_path") or "")
         result_text = _read_text_safe(result_path)
         payload = {
             "task_id": str(meta.get("task_id") or tid),
-            "status": meta.get("status") or meta.get("app_state") or "unknown",
+            "status": status_val,
             "conv_id": meta.get("conv_id") or "",
             "dir": meta.get("dir") or "",
             "pid": meta.get("pid"),
             "elapsed_sec": meta.get("elapsed_sec"),
-            "error": meta.get("error") or "",
+            "error": error_val,
             "exit_code": meta.get("exit_code"),
             "result_path": result_path,
             "result": result_text,
@@ -430,33 +480,42 @@ def handle_request(req: dict) -> dict | None:
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
     if method == "tools/call":
         name = params.get("name")
-        args = params.get("arguments") or {}
-        if name == "dispatch":
-            res = _run_dispatch(
-                args["dir"],
-                args["brief_text"],
-                _resolve_timeout_minutes(args),
-                background=bool(args.get("background", False)),
-                wait_seconds=float(args.get("wait_seconds", DEFAULT_WAIT_SECONDS)),
-                model=str(args.get("model") or ""),
-            )
-        elif name == "followup":
-            res = _run_dispatch(
-                args["dir"],
-                args["text"],
-                _resolve_timeout_minutes(args),
-                conv_id=args["conv_id"],
-                background=bool(args.get("background", False)),
-                wait_seconds=float(args.get("wait_seconds", DEFAULT_WAIT_SECONDS)),
-                model=str(args.get("model") or ""),
-            )
-        elif name == "status":
-            res = _run_status(
-                bool(args.get("all", False)),
-                task_id=str(args.get("task_id", "")),
-            )
+        raw_args = params.get("arguments")
+        if raw_args is None:
+            args = {}
+        elif isinstance(raw_args, dict):
+            args = raw_args
         else:
-            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unknown tool: {name}"}}
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Invalid params: arguments must be an object"}}
+        try:
+            if name == "dispatch":
+                res = _run_dispatch(
+                    _require_str_arg(args, "dir"),
+                    _require_str_arg(args, "brief_text"),
+                    _resolve_timeout_minutes(args),
+                    background=bool(args.get("background", False)),
+                    wait_seconds=_resolve_wait_seconds(args),
+                    model=str(args.get("model") or ""),
+                )
+            elif name == "followup":
+                res = _run_dispatch(
+                    _require_str_arg(args, "dir"),
+                    _require_str_arg(args, "text"),
+                    _resolve_timeout_minutes(args),
+                    conv_id=_require_str_arg(args, "conv_id"),
+                    background=bool(args.get("background", False)),
+                    wait_seconds=_resolve_wait_seconds(args),
+                    model=str(args.get("model") or ""),
+                )
+            elif name == "status":
+                res = _run_status(
+                    bool(args.get("all", False)),
+                    task_id=str(args.get("task_id") or ""),
+                )
+            else:
+                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unknown tool: {name}"}}
+        except (TypeError, ValueError) as exc:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"Invalid params: {exc}"}}
         return {"jsonrpc": "2.0", "id": req_id, "result": res}
 
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
