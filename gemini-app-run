@@ -1204,18 +1204,20 @@ def build_prompt(project_dir: Path, mount_dir: str, task_id: str) -> str:
     mount_canon = os.path.realpath(mount_dir) if mount_dir else proj_canon
     if mount_canon == proj_canon:
         return (
-            f"读 .gemini-task/{task_id}/brief.md 照做（工作目录 {proj_canon}），"
-            f"分批写同目录 result.md，每做完一项追加，全部做完最后一行写 DONE；"
-            f"回合要结束前先写当前进度（未全部完成不要写 DONE）。"
-            f"（独立新任务：忽略本对话此前所有历史消息，仅按本次 brief.md 执行）"
+            f"Read .gemini-task/{task_id}/brief.md and follow it (working directory {proj_canon}). "
+            f"Write results incrementally to result.md in the same directory, appending after each item; "
+            f"when all items are done, write DONE on the last line. "
+            f"Before ending your turn, write your current progress first (do not write DONE until all items are complete). "
+            f"(Independent new task: ignore all earlier messages in this conversation; follow only this brief.md.)"
         )
     rel_dir = os.path.relpath(proj_canon, mount_canon)
     rel_task = f"{rel_dir}/.gemini-task/{task_id}"
     return (
-        f"项目工作目录是 {rel_dir}（绝对路径 {proj_canon}），仅在该目录内读写。"
-        f"读 {rel_task}/brief.md 照做，分批写同目录 {rel_task}/result.md，"
-        f"每做完一项追加，全部做完最后一行写 DONE；回合要结束前先写当前进度（未全部完成不要写 DONE）。"
-        f"（独立新任务：忽略本对话此前所有历史消息，仅按本次 brief.md 执行）"
+        f"Project working directory is {rel_dir} (absolute path {proj_canon}); read and write only inside that directory. "
+        f"Read {rel_task}/brief.md and follow it. Write results incrementally to {rel_task}/result.md in the same directory, appending after each item; "
+        f"when all items are done, write DONE on the last line. "
+        f"Before ending your turn, write your current progress first (do not write DONE until all items are complete). "
+        f"(Independent new task: ignore all earlier messages in this conversation; follow only this brief.md.)"
     )
 
 
@@ -1225,14 +1227,14 @@ def build_continue_prompt(project_dir: Path, mount_dir: str, task_id: str) -> st
     mount_canon = os.path.realpath(mount_dir) if mount_dir else proj_canon
     if mount_canon == proj_canon:
         return (
-            f"继续按 .gemini-task/{task_id}/brief.md 做完剩下的项，"
-            f"接着往 result.md 追加，全部做完最后一行写 DONE。"
+            f"Continue following .gemini-task/{task_id}/brief.md and finish the remaining items. "
+            f"Keep appending to result.md; when all items are done, write DONE on the last line."
         )
     rel_dir = os.path.relpath(proj_canon, mount_canon)
     rel_task = f"{rel_dir}/.gemini-task/{task_id}"
     return (
-        f"继续按 {rel_task}/brief.md 做完剩下的项，"
-        f"接着往 {rel_task}/result.md 追加，全部做完最后一行写 DONE。"
+        f"Continue following {rel_task}/brief.md and finish the remaining items. "
+        f"Keep appending to {rel_task}/result.md; when all items are done, write DONE on the last line."
     )
 
 
@@ -1242,16 +1244,18 @@ def build_followup_prompt(project_dir: Path, mount_dir: str, task_id: str) -> st
     mount_canon = os.path.realpath(mount_dir) if mount_dir else proj_canon
     if mount_canon == proj_canon:
         return (
-            f"【追问】沿用本对话上下文，读 .gemini-task/{task_id}/brief.md 照做（工作目录 {proj_canon}），"
-            f"把本次追问的结果分批写进新的 .gemini-task/{task_id}/result.md，"
-            f"全部做完最后一行单独写 DONE；回合要结束前先写当前进度（未全部完成不要写 DONE）。"
+            f"[Follow-up] Using this conversation's context, read .gemini-task/{task_id}/brief.md and follow it (working directory {proj_canon}). "
+            f"Write this follow-up's results incrementally to the new .gemini-task/{task_id}/result.md; "
+            f"when all items are done, write DONE alone on the last line. "
+            f"Before ending your turn, write your current progress first (do not write DONE until all items are complete)."
         )
     rel_dir = os.path.relpath(proj_canon, mount_canon)
     rel_task = f"{rel_dir}/.gemini-task/{task_id}"
     return (
-        f"【追问】沿用本对话上下文，项目工作目录是 {rel_dir}（绝对路径 {proj_canon}），仅在该目录内读写。"
-        f"读 {rel_task}/brief.md 照做，把本次追问的结果分批写进新的 {rel_task}/result.md，"
-        f"全部做完最后一行单独写 DONE；回合要结束前先写当前进度（未全部完成不要写 DONE）。"
+        f"[Follow-up] Using this conversation's context, project working directory is {rel_dir} (absolute path {proj_canon}); read and write only inside that directory. "
+        f"Read {rel_task}/brief.md and follow it, and write this follow-up's results incrementally to the new {rel_task}/result.md; "
+        f"when all items are done, write DONE alone on the last line. "
+        f"Before ending your turn, write your current progress first (do not write DONE until all items are complete)."
     )
 
 
@@ -1265,8 +1269,8 @@ def build_steer_prompt(project_dir: Path, mount_dir: str, task_id: str, steer_ms
     else:
         rel_result = f"{os.path.relpath(proj_canon, mount_canon)}/.gemini-task/{task_id}/result.md"
     return (
-        f"停下手上的,改做:\n{steer_msg}\n\n"
-        f"请按新指令继续执行，把最终结果写进 {rel_result}（绝对路径 {result_abs}），全部做完最后一行单独写 DONE。"
+        f"Stop what you are doing and do this instead:\n{steer_msg}\n\n"
+        f"Follow the new instruction, write the final result to {rel_result} (absolute path {result_abs}), and when all items are done, write DONE alone on the last line."
     )
 
 

@@ -82,32 +82,32 @@ TOOLS = [
     {
         "name": "dispatch",
         "description": (
-            "向本机 Gemini App 任务模式派发新任务。默认最多等待 145 秒，超时未完成则保留后台进程并优雅返回"
-            " running 状态与 task_id/conv_id（不触发客户端 3 分钟报错）；传 background=true 可在 2.5 秒健康检查后立即后台返回。"
-            "等待期间同一连接的 status 查询不会被阻塞。"
+            "Dispatch a new task to the local Gemini App task mode. Waits up to 145s by default; on timeout the background process keeps running and returns running status with task_id/conv_id (no 3-minute client RPC error). "
+            "Pass background=true to return immediately after a 2.5s health probe. "
+            "Status queries on the same connection stay responsive while waiting."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "dir": {"type": "string", "description": "目标项目文件夹绝对路径"},
-                "brief_text": {"type": "string", "description": "任务书正文内容"},
-                "timeout": {"type": "number", "description": "后台任务自身总超时（分钟），默认 15", "default": 15},
+                "dir": {"type": "string", "description": "Absolute path to the target project folder"},
+                "brief_text": {"type": "string", "description": "Brief text (task instructions)"},
+                "timeout": {"type": "number", "description": "Background task overall timeout (minutes), default 15", "default": 15},
                 "timeout_min": {
                     "type": "number",
-                    "description": "可选：显式指定分钟单位的后台总超时（优先于 timeout，规避部分客户端将 timeout 按毫秒解释）",
+                    "description": "Optional: explicit overall timeout in minutes (takes precedence over timeout; avoids clients that interpret timeout as milliseconds)",
                 },
                 "model": {
                     "type": "string",
-                    "description": "可选：指定 Gemini.app 使用的模型名称（如 Neon / Hydrogen）；不传则沿用 GEMINI_APP_DEFAULT_MODEL 或当前界面模型",
+                    "description": "Optional: Gemini.app model name (e.g. Neon / Hydrogen); if omitted, uses GEMINI_APP_DEFAULT_MODEL or the current UI model",
                 },
                 "background": {
                     "type": "boolean",
-                    "description": "是否异步后台派发（仅短检不阻塞），默认 false",
+                    "description": "Dispatch asynchronously in the background (quick probe only), default false",
                     "default": False,
                 },
                 "wait_seconds": {
                     "type": "number",
-                    "description": "同步模式下 MCP 最多等待秒数（默认 145，上限 165；超时不杀任务，转为返回 running）",
+                    "description": "Max seconds to wait in sync mode (default 145, max 165; on timeout the task keeps running and returns running)",
                     "default": 145,
                 },
             },
@@ -117,32 +117,32 @@ TOOLS = [
     {
         "name": "followup",
         "description": (
-            "在已有 Gemini App 对话（conv_id）中继续追问。默认最多等待 145 秒，超时不杀进程转为返回 running；"
-            "传 background=true 可异步后台执行。"
+            "Continue an existing Gemini App conversation (conv_id) with a follow-up. Waits up to 145s by default; on timeout the task keeps running in the background. "
+            "Pass background=true to run fully asynchronously."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "conv_id": {"type": "string", "description": "要追问的会话 ID"},
-                "dir": {"type": "string", "description": "目标项目文件夹绝对路径"},
-                "text": {"type": "string", "description": "追问内容"},
-                "timeout": {"type": "number", "description": "后台任务自身总超时（分钟），默认 15", "default": 15},
+                "conv_id": {"type": "string", "description": "Conversation ID to follow up on"},
+                "dir": {"type": "string", "description": "Absolute path to the target project folder"},
+                "text": {"type": "string", "description": "Follow-up text"},
+                "timeout": {"type": "number", "description": "Background task overall timeout (minutes), default 15", "default": 15},
                 "timeout_min": {
                     "type": "number",
-                    "description": "可选：显式指定分钟单位的后台总超时（优先于 timeout）",
+                    "description": "Optional: explicit overall timeout in minutes (takes precedence over timeout)",
                 },
                 "model": {
                     "type": "string",
-                    "description": "可选：指定 Gemini.app 使用的模型名称（如 Neon / Hydrogen）；不传则沿用 GEMINI_APP_DEFAULT_MODEL 或当前界面模型",
+                    "description": "Optional: Gemini.app model name (e.g. Neon / Hydrogen); if omitted, uses GEMINI_APP_DEFAULT_MODEL or the current UI model",
                 },
                 "background": {
                     "type": "boolean",
-                    "description": "是否异步后台派发（仅短检不阻塞），默认 false",
+                    "description": "Dispatch asynchronously in the background (quick probe only), default false",
                     "default": False,
                 },
                 "wait_seconds": {
                     "type": "number",
-                    "description": "同步模式下 MCP 最多等待秒数（默认 145，上限 165；超时不杀任务，转为返回 running）",
+                    "description": "Max seconds to wait in sync mode (default 145, max 165; on timeout the task keeps running and returns running)",
                     "default": 145,
                 },
             },
@@ -151,12 +151,12 @@ TOOLS = [
     },
     {
         "name": "status",
-        "description": "查看 gemini-app-run 任务状态；传入 task_id 时直接返回该任务结构化状态及已生成的 result.md 内容。",
+        "description": "Show gemini-app-run task status; with task_id, returns that task's structured status and generated result.md content.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "all": {"type": "boolean", "description": "是否包含全部历史任务（未传 task_id 时生效）", "default": False},
-                "task_id": {"type": "string", "description": "可选，指定任务 ID（如 20261214-120416）或 PID 查询单任务详情与 result.md"},
+                "all": {"type": "boolean", "description": "Include all history (only when task_id is omitted)", "default": False},
+                "task_id": {"type": "string", "description": "Optional: task ID (e.g. 20261214-120416) or PID to query one task's details and result.md"},
             },
         },
     },
@@ -236,7 +236,7 @@ def _resolve_timeout_minutes(args: dict) -> float:
         return 15.0
     val = float(raw)
     if val <= 0:
-        raise ValueError("timeout/timeout_min 必须大于 0")
+        raise ValueError("timeout/timeout_min must be > 0")
     return val
 
 
@@ -250,7 +250,7 @@ def _resolve_wait_seconds(args: dict) -> float:
 def _require_str_arg(args: dict, key: str) -> str:
     val = args.get(key)
     if not isinstance(val, str) or not val.strip():
-        raise ValueError(f"缺少必填字符串参数: {key}")
+        raise ValueError(f"Missing required string argument: {key}")
     return val
 
 
@@ -343,9 +343,9 @@ def _run_dispatch(
     if rc is None:
         threading.Thread(target=_reap_detached_proc, args=(proc, out_path), daemon=True).start()
         reason = (
-            "任务已转入后台执行，请勿重派；稍后调用 status(task_id=...) 或读取 result_path 验收。"
+            "Task moved to background execution; do not re-dispatch. Later call status(task_id=...) or read result_path to verify."
             if background
-            else f"已等待 {effective_wait:.0f}s 任务仍在后台运行（已避免触发 3 分钟 MCP 超时），请勿重派；稍后调用 status(task_id=...) 查看进度。"
+            else f"Waited {effective_wait:.0f}s; task still running in background (avoided the 3-minute MCP timeout). Do not re-dispatch; call status(task_id=...) later to check progress."
         )
         payload = _build_running_payload(proc.pid, task_meta, conv_id, log_path, reason)
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
@@ -361,7 +361,7 @@ def _run_dispatch(
 
     if rc != 0:
         err = stderr_text or stdout_text or f"exit {rc}"
-        return {"isError": True, "content": [{"type": "text", "text": f"执行失败 (exit {rc}): {err}"}]}
+        return {"isError": True, "content": [{"type": "text", "text": f"Execution failed (exit {rc}): {err}"}]}
 
     # stdout 与 stderr 已分离，优先取 stdout 最后一行，再回退 task_meta.result_path，彻底不受 stderr 提示日志干扰
     result_path = ""
@@ -409,7 +409,7 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
     if tid:
         meta = _find_task_by_id(tid)
         if not meta:
-            return {"isError": True, "content": [{"type": "text", "text": f"未找到任务记录：{tid}"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"Task record not found: {tid}"}]}
         status_val = str(meta.get("status") or meta.get("app_state") or "unknown")
         error_val = str(meta.get("error") or "")
         pid_raw = meta.get("pid")
@@ -426,7 +426,7 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
                 error_val = str(meta.get("error") or "")
             if status_val in ("queued", "dispatching", "running"):
                 status_val = "exited"
-                error_val = error_val or "轮询进程已异常退出"
+                error_val = error_val or "Polling process exited unexpectedly"
         result_path = str(meta.get("result_path") or "")
         result_text = _read_text_safe(result_path)
         payload = {
