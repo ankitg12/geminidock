@@ -220,7 +220,8 @@ APP_POST_RESTART_PROBE_TIMEOUT_SEC = 20.0
 # 依据: brief 约定结果交回自检不合格时同会话最多自动追问 2 轮，仍不达标则降级为 partial 交回主线，避免无限循环
 MAX_QUALITY_FOLLOWUPS = 2
 # 依据: 统一交回五段式必填章节（与 Codex 交付规范对齐）
-QUALITY_REQUIRED_SECTIONS = ("结果", "改动", "验证", "没做完", "要我接手")
+QUALITY_REQUIRED_SECTIONS = ("Result", "Changes", "Verification", "Remaining", "Needs me")
+QUALITY_SECTION_ALIASES = {"Result": ("Result", "结果"), "Changes": ("Changes", "改动"), "Verification": ("Verification", "验证"), "Remaining": ("Remaining", "没做完"), "Needs me": ("Needs me", "要我接手")}
 # 依据: brief 约定首行含 [重] 或 [方案] 时切最强思考档，其余用默认档
 MODEL_TIER_HEAVY_MARKERS = ("[重]", "[方案]")
 
@@ -1346,7 +1347,7 @@ def _should_enable_quality_gate(args, brief_path: Path) -> bool:
         text = brief_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return "状态: ok|partial|blocked" in text
+    return "Status: ok|partial|blocked" in text or "状态: ok|partial|blocked" in text
 
 
 def check_result_quality(result_path: Path, brief_path: Path, project_dir: Path) -> tuple[bool, list[str]]:
@@ -1360,21 +1361,22 @@ def check_result_quality(result_path: Path, brief_path: Path, project_dir: Path)
     if not non_empty:
         return False, ["result.md 内容为空"]
     first_line = non_empty[0]
-    if not re.match(r"^(?:[#>*\-\s]*)状态\s*[:：]\s*(ok|partial|blocked|完成|部分完成|停下|关卡|没做成)\b", first_line, re.IGNORECASE):
-        issues.append(f"首行缺少规范状态（需为「状态: ok|partial|blocked」，当前首行：{first_line[:50]}）")
+    if not re.match(r"^(?:[#>*\-\s]*)(?:Status|状态)\s*[:：]\s*(ok|partial|blocked|完成|部分完成|停下|关卡|没做成)\b", first_line, re.IGNORECASE):
+        issues.append(f"First line must start with 'Status: ok|partial|blocked' (current first line: {first_line[:50]})")
     missing_sections = []
     for sec in QUALITY_REQUIRED_SECTIONS:
-        if not re.search(rf"(?m)^\s*(?:#{{1,4}}\s*|\*\*|[-*]\s*)?{re.escape(sec)}(?:\*\*|\s*[:：]|\s*$)", text):
+        aliases = QUALITY_SECTION_ALIASES.get(sec, (sec,))
+        if not any(re.search(rf"(?m)^\s*(?:#{{1,4}}\s*|\*\*|[-*]\s*)?{re.escape(a)}(?:\*\*|\s*[:：]|\s*$)", text) for a in aliases):
             missing_sections.append(sec)
     if missing_sections:
-        issues.append(f"缺少五段式章节：{'、'.join(missing_sections)}")
+        issues.append(f"Missing required sections: {', '.join(missing_sections)}")
 
     try:
         brief_text = brief_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         brief_text = ""
     if brief_text:
-        m = re.search(r"(?ms)^##\s*(?:怎么算过|验收标准|验收)\s*$(.*?)(?:^##\s+|\Z)", brief_text)
+        m = re.search(r"(?ms)^##\s*(?:Acceptance criteria|Done when|怎么算过|验收标准|验收)\s*$(.*?)(?:^##\s+|\Z)", brief_text)
         if m:
             criteria = m.group(1)
             file_candidates = re.findall(r"`([A-Za-z0-9_./-]+\.(?:txt|diff|json|csv|md|py|sh|swift|yaml|yml|toml))`", criteria)
@@ -1388,11 +1390,11 @@ def check_result_quality(result_path: Path, brief_path: Path, project_dir: Path)
                 checked_files.add(rel)
                 if not (project_dir / rel).exists():
                     issues.append(f"验收要求的文件不存在：{rel}")
-            if re.search(r"(测试|单测|pytest|test|通过)", criteria, re.IGNORECASE):
-                ver_m = re.search(r"(?ms)^\s*(?:#{1,4}}\s*|\*\*|[-*]\s*)?验证(?:\*\*|\s*[:：]|\s*$)(.*?)(?:^\s*(?:#{1,4}\s*|\*\*|[-*]\s*)?(?:没做完|要我接手)(?:\*\*|\s*[:：]|\s*$)|\Z)", text)
+            if re.search(r"(测试|单测|pytest|test|通过|verified|evidence)", criteria, re.IGNORECASE):
+                ver_m = re.search(r"(?ms)^\s*(?:#{1,4}}\s*|\*\*|[-*]\s*)?(?:Verification|验证)(?:\*\*|\s*[:：]|\s*$)(.*?)(?:^\s*(?:#{1,4}\s*|\*\*|[-*]\s*)?(?:Remaining|Needs me|没做完|要我接手)(?:\*\*|\s*[:：]|\s*$)|\Z)", text)
                 ver_body = ver_m.group(1) if ver_m else text
                 if not re.search(r"\d+", ver_body):
-                    issues.append("「验证」段缺少具体数字/命令验证证据")
+                    issues.append("Verification section lacks concrete numeric/command evidence")
     return len(issues) == 0, issues
 
 
@@ -1417,12 +1419,12 @@ def build_quality_followup_prompt(project_dir: Path, mount_dir: str, task_id: st
     proj_canon = os.path.realpath(str(project_dir))
     mount_canon = os.path.realpath(mount_dir) if mount_dir else proj_canon
     rel_result = f".gemini-task/{task_id}/result.md" if mount_canon == proj_canon else f"{os.path.relpath(proj_canon, mount_canon)}/.gemini-task/{task_id}/result.md"
-    bullet_issues = "；".join(issues)
+    bullet_issues = "; ".join(issues)
     return (
-        f"【交回自检未过·第 {round_idx}/{MAX_QUALITY_FOLLOWUPS} 轮追问】"
-        f"请对照 brief.md 修复以下缺失项：{bullet_issues}。"
-        f"请更新 {rel_result}（首行必须为「状态: ok|partial|blocked」，含「结果 / 改动 / 验证 / 没做完 / 要我接手」五段），"
-        f"补全后最后一行单独写 DONE。"
+        f"[Quality check failed - follow-up {round_idx}/{MAX_QUALITY_FOLLOWUPS}] "
+        f"Fix the following missing items against brief.md: {bullet_issues}. "
+        f"Update {rel_result} (first line must be 'Status: ok|partial|blocked', with sections Result / Changes / Verification / Remaining / Needs me). "
+        f"When complete, write DONE alone on the last line."
     )
 
 
@@ -1439,12 +1441,12 @@ def downgrade_result_to_partial(result_path: Path, issues: list[str]) -> None:
     if has_done:
         lines.pop()
     first_idx = next((i for i, ln in enumerate(lines) if ln.strip()), None)
-    if first_idx is not None and re.match(r"^(?:[#>*\-\s]*)状态\s*[:：]", lines[first_idx].strip()):
-        lines[first_idx] = "状态: partial"
+    if first_idx is not None and re.match(r"^(?:[#>*\-\s]*)(?:Status|状态)\s*[:：]", lines[first_idx].strip()):
+        lines[first_idx] = "Status: partial"
     else:
-        lines.insert(0, "状态: partial")
+        lines.insert(0, "Status: partial")
     lines.append("")
-    lines.append(f"[自动自检降级] 追问 {MAX_QUALITY_FOLLOWUPS} 轮后仍未满足：{'；'.join(issues)}")
+    lines.append(f"[Auto quality-check downgrade] Still unmet after {MAX_QUALITY_FOLLOWUPS} follow-ups: {'; '.join(issues)}")
     lines.append("DONE")
     try:
         result_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
